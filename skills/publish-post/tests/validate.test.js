@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { validateArticle, assertSafeRepoPath, SLUG_RE } from '../lib/validate.js';
+import { validateArticle, dateErrors, assertSafeRepoPath, SLUG_RE } from '../lib/validate.js';
 
 const TOPICS = ['agent', 'rag', 'product-method', 'reading-notes', 'retrospectives'];
 
@@ -30,6 +30,70 @@ test('合法文章通过', () => {
   const { file } = writeTemp('my-post.md', ok);
   const { errors } = validateArticle({ filePath: file, text: ok, topicSlugs: TOPICS });
   assert.deepEqual(errors, []);
+});
+
+// 2026-12-10 的事故：frontmatter 子命令生成的 date 不带引号，validate 放行，
+// 网站构建时 YAML 把它当成日期对象，整站构建失败。
+test('事故：date 不带引号被拒绝，报错带行号、原因和改法', () => {
+  const text = ok.replace('date: "2026-01-31"', 'date: 2026-01-31');
+  const { file } = writeTemp('my-post.md', text);
+  const { errors, data } = validateArticle({ filePath: file, text, topicSlugs: TOPICS });
+  assert.equal(data, null);
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].line, 3);
+  assert.match(errors[0].message, /网站构建时会被 YAML 当成日期时间而不是文本/);
+  assert.match(errors[0].message, /整站构建会失败/);
+  assert.equal(errors[0].fix, '写成 date: "2026-01-31"（加双引号）。');
+  // 改成带引号就通过
+  assert.deepEqual(validateArticle({ filePath: file, text: ok, topicSlugs: TOPICS }).errors, []);
+});
+
+test('updated 不带引号同样被拒绝', () => {
+  const text = ok.replace('topics: [agent]', 'updated: 2026-02-10\ntopics: [agent]');
+  const { file } = writeTemp('my-post.md', text);
+  const { errors } = validateArticle({ filePath: file, text, topicSlugs: TOPICS });
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].line, 5);
+  assert.match(errors[0].message, /updated：不带引号的「2026-02-10」/);
+  assert.equal(errors[0].fix, '写成 updated: "2026-02-10"（加双引号）。');
+});
+
+test('date、updated 的第二道检查：只看源文件里有没有双引号', () => {
+  // 解析器已经拦下 YAML 会当成别的类型的写法；万一它放行了一个不带引号的 date，这一层也不认
+  const meta = { date: { line: 3, quoted: false }, updated: { line: 4, quoted: true } };
+  const errs = dateErrors({ date: '2026-01-31', updated: '2026-02-10' }, meta);
+  assert.equal(errs.length, 1);
+  assert.equal(errs[0].line, 3);
+  assert.match(errs[0].message, /date 没有加双引号：网站构建时 YAML 会把 2026-01-31 当成日期而不是文本/);
+  assert.equal(errs[0].fix, '写成 date: "2026-01-31"（date、updated 必须是带双引号的文本）。');
+  // 两个都带双引号：没有问题
+  assert.deepEqual(dateErrors({ date: '2026-01-31', updated: '2026-02-10' }, { date: { line: 3, quoted: true }, updated: { line: 4, quoted: true } }), []);
+  // 没有记录到源文件写法的，按不带引号处理
+  assert.equal(dateErrors({ date: '2026-01-31' }, {}).length, 1);
+  // 格式不对仍然报格式问题
+  assert.match(dateErrors({ date: '2026-1-31' }, { date: { line: 3, quoted: true } })[0].message, /YYYY-MM-DD/);
+});
+
+test('不带引号的数字、布尔、空值标题被拒绝', () => {
+  for (const [title, re] of [['2026', /数字/], ['true', /布尔值/], ['~', /空值/], ['2026-12-10', /日期时间/]]) {
+    const text = ok.replace('title: 正常标题', `title: ${title}`);
+    const { file } = writeTemp('my-post.md', text);
+    const { errors } = validateArticle({ filePath: file, text, topicSlugs: TOPICS });
+    assert.equal(errors.length, 1, title);
+    assert.equal(errors[0].line, 2, title);
+    // 不带引号的布尔值读出来是布尔值，报的是“必须是字符串”；其余的直接在解析器里报类型
+    if (title === 'true') assert.match(errors[0].message, /title 必须是字符串/);
+    else assert.match(errors[0].message, re);
+    // 加上双引号就是普通文本，通过
+    const quoted = ok.replace('title: 正常标题', `title: "${title}"`);
+    assert.deepEqual(validateArticle({ filePath: file, text: quoted, topicSlugs: TOPICS }).errors, [], title);
+  }
+  const item = ok.replace('topics: [agent]', 'topics:\n  - 2026');
+  const { file } = writeTemp('my-post.md', item);
+  const r = validateArticle({ filePath: file, text: item, topicSlugs: TOPICS });
+  assert.equal(r.errors.length, 1);
+  assert.equal(r.errors[0].line, 6); // 列表项所在的行
+  assert.match(r.errors[0].message, /数字/);
 });
 
 test('缺 title 报错', () => {
