@@ -8,6 +8,7 @@
     "build": "astro build && node scripts/prune-assets.mjs",
     "preview": "astro preview",
     "test": "node --test skills/publish-post/tests/*.test.js",
+    "test:site": "node --test tests/*.test.js",
     "test:contract": "node scripts/contract-test.mjs",
     "check:links": "node scripts/check-links.mjs"
   },
