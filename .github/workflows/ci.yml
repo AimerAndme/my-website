@@ -24,7 +24,8 @@ jobs:
       - name: Test (publish-post skill)
         run: npm test
 
-      - name: Test (site: date rules in the content schema)
+      # 步骤名里不要出现没加引号的「冒号+空格」，那会让这个文件解析不了
+      - name: Test (site schema date rules)
         run: npm run test:site
 
       # 发布 skill 和网站构建对 frontmatter 的理解必须一致（date 不带引号那次事故）
