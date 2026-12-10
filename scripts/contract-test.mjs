@@ -333,7 +333,7 @@ function runCli(args, input) {
     env: process.env,
     maxBuffer: 16 * 1024 * 1024,
   });
-  return { status: r.status, output: `${r.stdout}${r.stderr}` };
+  return { status: r.status, output: stripAnsi(`${r.stdout}${r.stderr}`) };
 }
 
 // —— B. 反向断言 ——
@@ -482,23 +482,28 @@ const removeFixtures = () => {
   for (const p of ALL_FIXTURE_PATHS) rmSync(p, { force: true });
 };
 
+// 去掉终端颜色码。Astro 的日志在 CI 里（环境变量里有 CI 或 FORCE_COLOR 时）带颜色码，
+// 不去掉的话报错行是「<颜色码>date<颜色码>: …」，按字段名开头去找会找不到。
+const stripAnsi = (s) => s.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '');
+
 function runBuild(label, env) {
   const started = Date.now();
   const r = spawnSync('npm', ['run', 'build'], {
     cwd: ROOT,
     encoding: 'utf8',
-    env: { ...process.env, ...env },
+    // 固定打开颜色：让本地和 CI 看到的是同一种输出，读报错的那段代码在本地也走带颜色码的路径
+    env: { ...process.env, FORCE_COLOR: '1', ...env },
     maxBuffer: 64 * 1024 * 1024,
     shell: process.platform === 'win32',
   });
-  const output = `${r.stdout}${r.stderr}`;
+  const output = stripAnsi(`${r.stdout}${r.stderr}`);
   console.log(`  · ${label}（TZ=${env.TZ || '构建机器的默认时区'}，${((Date.now() - started) / 1000).toFixed(1)} 秒）：${r.status === 0 ? '构建通过' : `构建失败，退出码 ${r.status}`}`);
   return { ok: r.status === 0, output };
 }
-// Astro 的报错行里带着 Markdown 加粗记号（title**: **title: …），只留字段名和后面的那一段
+// Astro 的报错行是「字段名: 报错」（终端里字段名带加粗记号），只留 InvalidContentEntryDataError 那一行和这些字段行
 const errorLines = (output) => output.split('\n')
-  .map((l) => l.trim().replace(/^\S+\*\*: \*\*/, ''))
-  .filter((l) => /InvalidContentEntryDataError|^(title|date|updated|summary|topics|draft)\b/.test(l)).slice(0, 6);
+  .map((l) => l.trim().replace(/^(\S+)\*\*: \*\*/, '$1: '))
+  .filter((l) => /InvalidContentEntryDataError|^(title|date|updated|summary|topics|draft):/.test(l)).slice(0, 6);
 const pageOf = (slug) => {
   const file = join(DIST_DIR, 'posts', slug, 'index.html');
   return existsSync(file) ? readFileSync(file, 'utf8') : null;
