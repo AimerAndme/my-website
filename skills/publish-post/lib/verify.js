@@ -7,6 +7,8 @@ const DEFAULT_INTERVAL_MS = 15_000;
 // cancelled 是并发部署被新一次取代（cancel-in-progress），内容会随新部署上线，不算失败。
 export const DEPLOY_WORKFLOW_NAME = 'Deploy to GitHub Pages';
 const FAILED_CONCLUSIONS = ['failure', 'timed_out'];
+// 连续这么多次查询都因 403/404 失败，就认定令牌没有 Actions 读权限
+export const NO_PERMISSION_ROUNDS = 2;
 
 export function escapeHtml(s) {
   return String(s)
@@ -26,6 +28,7 @@ function findFailedDeployRun(runs) {
 
 /**
  * 等这次提交的部署工作流结束。用于草稿文章（线上看不到页面，只能等构建）。
+ * 令牌没有 Actions 读权限（查询连续 NO_PERMISSION_ROUNDS 次返回 403/404）时不等超时，直接返回 unknown。
  * @returns {Promise<
  *   { kind: 'success', run?: object, elapsedMs: number } |
  *   { kind: 'failure', failedRun: object, reason: string, elapsedMs: number } |
@@ -37,18 +40,28 @@ export async function waitForDeployRun(input) {
     client, commitSha, timeoutMs, intervalMs = DEFAULT_INTERVAL_MS, sleep = defaultSleep, onTick = () => {},
   } = input;
   const start = Date.now();
-  let sawPermissionError = false;
+  // 最近一次查询是不是因为没权限而失败；连续几次都是就认定没有权限，不再等到超时。
+  // 不只看一次：403 也可能是限流这类临时错误，下一次查询成功就照常继续。
+  let lastCallPermissionError = false;
+  let consecutivePermissionErrors = 0;
   let sawRun = false;
 
   while (true) {
     let runs = [];
+    lastCallPermissionError = false;
     try {
       runs = await client.getRunsForHead(commitSha);
+      consecutivePermissionErrors = 0;
     } catch (e) {
-      // 403/404：令牌没有 Actions 读权限，查不到工作流
-      if (e && (e.status === 403 || e.status === 404)) sawPermissionError = true;
+      // 403/404：令牌没有 Actions 读权限，查不到工作流。其他错误（网络、5xx）下一轮再查。
+      if (e && (e.status === 403 || e.status === 404)) {
+        lastCallPermissionError = true;
+        if (++consecutivePermissionErrors >= NO_PERMISSION_ROUNDS) {
+          return { kind: 'unknown', reason: 'no-actions-permission', elapsedMs: Date.now() - start };
+        }
+      }
     }
-    if (!sawPermissionError) {
+    if (!lastCallPermissionError) {
       const failed = findFailedDeployRun(runs);
       if (failed) {
         return { kind: 'failure', failedRun: failed, reason: `部署工作流失败（${failed.name}）`, elapsedMs: Date.now() - start };
@@ -63,7 +76,7 @@ export async function waitForDeployRun(input) {
     onTick({ elapsed: Date.now() - start });
 
     if (Date.now() - start >= timeoutMs) {
-      if (sawPermissionError) return { kind: 'unknown', reason: 'no-actions-permission', elapsedMs: Date.now() - start };
+      if (lastCallPermissionError) return { kind: 'unknown', reason: 'no-actions-permission', elapsedMs: Date.now() - start };
       return { kind: 'unknown', reason: sawRun ? 'run-not-finished' : 'no-run-found', elapsedMs: Date.now() - start };
     }
     await sleep(Math.min(intervalMs, Math.max(0, timeoutMs - (Date.now() - start))));

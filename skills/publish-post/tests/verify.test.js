@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { waitForLive, waitForDeployRun, escapeHtml } from '../lib/verify.js';
+import { waitForLive, waitForDeployRun, escapeHtml, NO_PERMISSION_ROUNDS } from '../lib/verify.js';
 
 function seqFetch(steps) {
   let i = 0;
@@ -163,6 +163,90 @@ test('R4 草稿：没有 Actions 读权限（403）→ kind unknown', async () =
   const r = await waitForDeployRun({ client, commitSha: 'SHA', timeoutMs: 500, sleep: async () => {} });
   assert.equal(r.kind, 'unknown');
   assert.equal(r.reason, 'no-actions-permission');
+});
+
+const apiError = (status) => Object.assign(new Error(`GitHub API ${status}`), { status });
+const DEPLOY_DONE = [{ id: 3, name: 'Deploy to GitHub Pages', status: 'completed', conclusion: 'success', htmlUrl: 'u' }];
+// 按顺序给出每次查询的结果：函数表示抛出，数组表示返回
+function sequenceClient(steps) {
+  let i = 0;
+  return {
+    calls: () => i,
+    getRunsForHead: async () => {
+      const step = steps[Math.min(i, steps.length - 1)];
+      i++;
+      if (typeof step === 'function') throw step();
+      return step;
+    },
+  };
+}
+
+test('R6 草稿：连续两次 403 → 确认没有 Actions 读权限，立刻返回，不等超时', async () => {
+  const client = sequenceClient([() => apiError(403)]);
+  const sleeps = [];
+  const r = await waitForDeployRun({
+    client, commitSha: 'SHA', timeoutMs: 600_000, intervalMs: 15_000,
+    sleep: async (ms) => { sleeps.push(ms); },
+  });
+  assert.equal(r.kind, 'unknown');
+  assert.equal(r.reason, 'no-actions-permission');
+  assert.equal(NO_PERMISSION_ROUNDS, 2);
+  assert.equal(client.calls(), 2); // 第二次 403 就返回
+  assert.deepEqual(sleeps, [15_000]); // 只等了一个查询间隔，不是 600 秒
+});
+
+test('R6 草稿：连续两次 404 也立刻返回', async () => {
+  const client = sequenceClient([() => apiError(404)]);
+  const sleeps = [];
+  const r = await waitForDeployRun({
+    client, commitSha: 'SHA', timeoutMs: 600_000, sleep: async (ms) => { sleeps.push(ms); },
+  });
+  assert.equal(r.kind, 'unknown');
+  assert.equal(r.reason, 'no-actions-permission');
+  assert.equal(client.calls(), 2);
+  assert.equal(sleeps.length, 1);
+});
+
+test('R6 草稿：403 只出现一次、之后恢复 → 不算没权限，照常等运行结果', async () => {
+  // 单次 403 可能是限流之类的临时错误
+  const client = sequenceClient([() => apiError(403), [], DEPLOY_DONE]);
+  const r = await waitForDeployRun({ client, commitSha: 'SHA', timeoutMs: 60_000, sleep: async () => {} });
+  assert.equal(r.kind, 'success');
+  assert.equal(client.calls(), 3);
+});
+
+test('R6 草稿：403 之后恢复、运行失败 → 报失败', async () => {
+  const client = sequenceClient([
+    () => apiError(403),
+    [],
+    [{ id: 4, name: 'Deploy to GitHub Pages', status: 'completed', conclusion: 'failure', htmlUrl: 'u4' }],
+  ]);
+  const r = await waitForDeployRun({ client, commitSha: 'SHA', timeoutMs: 60_000, sleep: async () => {} });
+  assert.equal(r.kind, 'failure');
+  assert.equal(r.failedRun.htmlUrl, 'u4');
+});
+
+test('R6 草稿：403 之后恢复、一直查不到运行 → 超时原因是没查到，不误报成没权限', async () => {
+  const client = sequenceClient([() => apiError(403), []]);
+  const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+  const r = await waitForDeployRun({ client, commitSha: 'SHA', timeoutMs: 30, intervalMs: 1, sleep });
+  assert.equal(r.kind, 'unknown');
+  assert.equal(r.reason, 'no-run-found');
+  assert.ok(client.calls() > NO_PERMISSION_ROUNDS); // 恢复之后还在继续查
+});
+
+test('R6 草稿：其他错误（500、网络）不算权限问题，照样等到超时', async () => {
+  const client = sequenceClient([() => apiError(500)]);
+  const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+  const r = await waitForDeployRun({ client, commitSha: 'SHA', timeoutMs: 30, intervalMs: 1, sleep });
+  assert.equal(r.kind, 'unknown');
+  assert.equal(r.reason, 'no-run-found');
+  assert.ok(client.calls() > NO_PERMISSION_ROUNDS);
+
+  const offline = sequenceClient([() => new Error('fetch failed')]);
+  const r2 = await waitForDeployRun({ client: offline, commitSha: 'SHA', timeoutMs: 30, intervalMs: 1, sleep });
+  assert.equal(r2.kind, 'unknown');
+  assert.equal(r2.reason, 'no-run-found');
 });
 
 test('R4 草稿：一直查不到运行 → 超时后 kind unknown', async () => {
