@@ -10,7 +10,8 @@
 //      固定一批有代表性的写法，再用固定种子的随机写法扫一遍；生成器的输出也按同样的标准对账。
 //   B. 反向断言。事故里的写法（date 不带引号）现在会被 skill 的 validate 拒绝，报错带行号、原因和改法。
 //   C. 构建对账。用 frontmatter 子命令生成、validate 放行的文章，放进内容目录跑生产构建，页面要能生成；
-//      站点对不带引号日期的兜底在几个时区下各跑一次；再用一个不带引号的数字标题确认构建确实会失败。
+//      站点对不带引号纯日期的兜底在几个时区下各跑一次；再用三个反例确认构建确实会失败：
+//      不带引号的数字标题、带时刻的 date、不存在的日期。
 //
 // 要用到 node_modules 里的 Astro，所以不进 npm test（skill 自己的测试零依赖），在 CI 里单独跑：
 //   npm run test:contract
@@ -383,6 +384,9 @@ function incidentChecks(workDir) {
     ['科学计数法', 'title: "标题"', 'title: 1e5'],
     ['十六进制', 'title: "标题"', 'title: 0x1F'],
     ['带时刻的日期', 'date: "2026-12-10"', 'date: 2026-12-10T10:00:00+08:00'],
+    ['带引号但带时刻的日期', 'date: "2026-12-10"', 'date: "2026-12-10T00:30:00+08:00"'],
+    ['不存在的日期', 'date: "2026-12-10"', 'date: "2026-13-40"'],
+    ['不存在的 updated', 'topics: [agent]', 'updated: "2026-02-30"\ntopics: [agent]'],
     ['不带引号的 updated', 'topics: [agent]', 'updated: 2026-12-11\ntopics: [agent]'],
     ['块列表项是数字', 'topics: [agent]', 'topics:\n  - 2026'],
     ['行内列表项是布尔', 'topics: [agent]', 'topics: [true]'],
@@ -395,17 +399,63 @@ function incidentChecks(workDir) {
     if (!r.errors.length) notRejected.push(name);
   }
   check(
-    `同一类写法 ${cases.length} 种（数字、布尔、空值、日期时间，出现在 title、summary、date、updated、列表项里）都被拦下`,
+    `同一类写法 ${cases.length} 种（数字、布尔、空值、带时刻的日期、不存在的日期，出现在 title、summary、date、updated、列表项里）都被拦下`,
     notRejected.length === 0,
     `没拦下：${notRejected.join('、')}`,
   );
-  return v.status === 2;
+
+  // 日期还必须是真实存在的日历日期。date: "2026-13-40" 格式是对的，以前 skill 的 validate 和站点都放行，页面显示 2026-13-40。
+  const impossible = '---\ntitle: "契约测试：不存在的日期"\ndate: "2026-13-40"\nsummary: "这是契约测试用的简介，日期是不存在的。"\ntopics: [agent]\n---\n正文。\n';
+  const impossibleFile = join(workDir, 'impossible-date.md');
+  writeFileSync(impossibleFile, impossible);
+  const v2 = runCli(['validate', '--file', impossibleFile]);
+  rmSync(impossibleFile, { force: true });
+  check('不存在的日期（date: "2026-13-40"）：validate 退出码 2', v2.status === 2, `退出码 ${v2.status}，输出：${v2.output.trim()}`);
+  check(
+    '不存在的日期：报错在第 3 行，说明不是真实存在的日期，并给出改法',
+    /第 3 行/.test(v2.output) && /date 必须是真实存在的日期：2026-13-40 的月份不在 1 到 12 之间/.test(v2.output) && /改成真实存在的日期/.test(v2.output),
+    v2.output.trim(),
+  );
+  console.log('    validate 的输出：');
+  for (const line of v2.output.trim().split('\n')) console.log(`      ${line}`);
+  return v.status === 2 && v2.status === 2;
 }
 
 // —— C. 构建对账 ——
 
 // 临时文章的文件名。真文章不会叫这个名字；跑之前就存在说明上次没清理干净，直接停下，不动它们。
-const NEGATIVE_SLUG = 'contract-test-numeric-title';
+const SUMMARY = '"十个字以上的简介内容，用来做契约测试。"';
+// 反例：这几种文章都必须让生产构建失败。它们证明规则真的作用在构建这条路上，
+// 也证明这个测试能发现构建失败。Astro 遇到第一篇不合法的文章就停，所以每个反例单独构建一次。
+const NEGATIVES = [
+  {
+    slug: 'contract-test-numeric-title',
+    what: 'title: 2026 不带引号',
+    // YAML 把它当成数字，站点要求字符串
+    text: `---\ntitle: 2026\ndate: "2026-12-10"\nsummary: ${SUMMARY}\ntopics: [agent]\n---\n\n正文。\n`,
+    skillMessage: /数字/,
+    line: 2,
+    buildError: /title.*Expected type .*string.*received .*number/,
+  },
+  {
+    slug: 'contract-test-date-with-time',
+    what: 'date 带时刻（date: 2026-12-10T00:30:00+08:00）',
+    // 它是 UTC 的 2026-12-09 16:30。以前站点会把它悄悄显示成 2026-12-09，和写的差了一天。
+    text: `---\ntitle: "契约测试：date 带时刻"\ndate: 2026-12-10T00:30:00+08:00\nsummary: ${SUMMARY}\ntopics: [agent]\n---\n\n正文。\n`,
+    skillMessage: /日期时间而不是文本/,
+    line: 3,
+    buildError: /date 只能写 YYYY-MM-DD，不要带时刻/,
+  },
+  {
+    slug: 'contract-test-impossible-date',
+    what: 'date 是不存在的日期（date: "2026-13-40"）',
+    // 格式是对的，但 13 月不存在。以前 skill 和站点都放行，页面显示 2026-13-40。
+    text: `---\ntitle: "契约测试：不存在的日期"\ndate: "2026-13-40"\nsummary: ${SUMMARY}\ntopics: [agent]\n---\n\n正文。\n`,
+    skillMessage: /date 必须是真实存在的日期：2026-13-40 的月份不在 1 到 12 之间/,
+    line: 3,
+    buildError: /date 必须是真实存在的日期：2026-13-40 的月份不在 1 到 12 之间/,
+  },
+];
 const UNQUOTED_SLUG = 'contract-test-unquoted-date';
 const GENERATED = {
   'contract-test-generated-plain': {
@@ -427,7 +477,7 @@ const GENERATED = {
   },
 };
 const fixturePath = (slug) => join(POSTS_DIR, `${slug}.md`);
-const ALL_FIXTURE_PATHS = [NEGATIVE_SLUG, UNQUOTED_SLUG, ...Object.keys(GENERATED)].map(fixturePath);
+const ALL_FIXTURE_PATHS = [...NEGATIVES.map((n) => n.slug), UNQUOTED_SLUG, ...Object.keys(GENERATED)].map(fixturePath);
 const removeFixtures = () => {
   for (const p of ALL_FIXTURE_PATHS) rmSync(p, { force: true });
 };
@@ -445,30 +495,30 @@ function runBuild(label, env) {
   console.log(`  · ${label}（TZ=${env.TZ || '构建机器的默认时区'}，${((Date.now() - started) / 1000).toFixed(1)} 秒）：${r.status === 0 ? '构建通过' : `构建失败，退出码 ${r.status}`}`);
   return { ok: r.status === 0, output };
 }
-// Astro 的报错行里带着 Markdown 加粗记号（title**: **title: …），只留冒号后面的那一段
+// Astro 的报错行里带着 Markdown 加粗记号（title**: **title: …），只留字段名和后面的那一段
 const errorLines = (output) => output.split('\n')
   .map((l) => l.trim().replace(/^\S+\*\*: \*\*/, ''))
-  .filter((l) => /InvalidContentEntryDataError|Expected type|Error:/.test(l)).slice(0, 6);
+  .filter((l) => /InvalidContentEntryDataError|^(title|date|updated|summary|topics|draft)\b/.test(l)).slice(0, 6);
 const pageOf = (slug) => {
   const file = join(DIST_DIR, 'posts', slug, 'index.html');
   return existsSync(file) ? readFileSync(file, 'utf8') : null;
 };
 
 function buildChecks() {
-  section('C. 构建对账：skill 生成并放行的文章，生产构建能通过；不带引号的日期不再弄坏整站构建');
+  section('C. 构建对账：skill 生成并放行的文章，生产构建能通过；不带引号的纯日期不再弄坏整站构建');
 
-  // 反例：不带引号的数字标题。YAML 把它当成数字，站点要求字符串，构建必须失败。
-  // 它证明类型解析真的发生在构建这条路上，也证明这个测试能发现构建失败。
-  const negativeText = '---\ntitle: 2026\ndate: "2026-12-10"\nsummary: "十个字以上的简介内容，用来做契约测试。"\ntopics: [agent]\n---\n\n正文。\n';
-  const skillOnNegative = validateArticle({ filePath: fixturePath(NEGATIVE_SLUG), text: negativeText, topicSlugs: TOPICS });
-  check('反例（title: 2026 不带引号）：skill 的 validate 拒绝，报在第 2 行', skillOnNegative.errors.some((e) => e.line === 2 && /数字/.test(e.message)), JSON.stringify(skillOnNegative.errors));
-  writeFileSync(fixturePath(NEGATIVE_SLUG), negativeText);
-  const negative = runBuild('反例，预期失败', {});
-  rmSync(fixturePath(NEGATIVE_SLUG), { force: true });
-  check('反例：生产构建确实失败', !negative.ok, '构建通过了，这个测试发现不了构建失败');
-  const titleLine = errorLines(negative.output).find((l) => /title.*Expected/.test(l)) || '';
-  check('反例：失败信息指向这篇的 title 类型', /contract-test-numeric-title/.test(negative.output) && /title/.test(titleLine), errorLines(negative.output).join(' / ') || '（没有错误信息）');
-  console.log(`    构建的报错：${titleLine}`);
+  for (const { slug, what, text, skillMessage, line, buildError } of NEGATIVES) {
+    const skill = validateArticle({ filePath: fixturePath(slug), text, topicSlugs: TOPICS });
+    check(`反例（${what}）：skill 的 validate 拒绝，报在第 ${line} 行`, skill.errors.some((e) => e.line === line && skillMessage.test(e.message)), JSON.stringify(skill.errors));
+    writeFileSync(fixturePath(slug), text);
+    const r = runBuild(`反例「${what}」，预期失败`, {});
+    rmSync(fixturePath(slug), { force: true });
+    check(`反例（${what}）：生产构建确实失败`, !r.ok, '构建通过了，这个测试发现不了构建失败');
+    const lines = errorLines(r.output);
+    const hit = lines.find((l) => buildError.test(l)) || '';
+    check(`反例（${what}）：失败信息写明原因`, r.output.includes(slug) && hit !== '', lines.join(' / ') || '（没有错误信息）');
+    console.log(`    构建的报错：${hit}`);
+  }
 
   // 正例：走 SKILL.md 的推荐流程，JSON → frontmatter 子命令 → 追加正文 → validate
   const notValidated = [];
@@ -482,13 +532,13 @@ function buildChecks() {
   console.log(`    ${Object.keys(GENERATED)[1]} 的 frontmatter：`);
   for (const line of readFileSync(fixturePath(Object.keys(GENERATED)[1]), 'utf8').split('\n').slice(0, 7)) console.log(`      ${line}`);
 
-  // 站点的兜底：手写时漏了引号。skill 不认这种写法，站点不应该因此整站构建失败。
+  // 站点的兜底：手写时漏了引号。skill 不认这种写法，站点不应该因此整站构建失败（只认纯日期，见上面的反例）。
   const unquoted = `---\ntitle: "契约测试：date 不带引号"\ndate: 2026-12-10\nupdated: 2026-12-11\nsummary: "这是手写时忘了加引号的文章，验证站点不会因此构建失败。"\ntopics: [agent]\n---\n\n正文。\n`;
   writeFileSync(fixturePath(UNQUOTED_SLUG), unquoted);
   const skillOnUnquoted = validateArticle({ filePath: fixturePath(UNQUOTED_SLUG), text: unquoted, topicSlugs: TOPICS });
-  check('不带引号的 date：skill 的 validate 拒绝，报在第 3 行并给出加引号的改法', skillOnUnquoted.errors.some((e) => e.line === 3 && /加双引号/.test(e.fix)), JSON.stringify(skillOnUnquoted.errors));
+  check('不带引号的纯日期（date: 2026-12-10）：skill 的 validate 拒绝，报在第 3 行并给出加引号的改法', skillOnUnquoted.errors.some((e) => e.line === 3 && /加双引号/.test(e.fix)), JSON.stringify(skillOnUnquoted.errors));
 
-  // 日期写法解析出来是 UTC 零点。在 UTC+14 和 UTC-11 两个极端时区下各构建一次，页面上还应该是写的那一天。
+  // 纯日期解析出来是 UTC 零点。在 UTC+14 和 UTC-11 两个极端时区下各构建一次，页面上还应该是写的那一天。
   let ok = true;
   for (const [label, env] of [['默认时区', {}], ['UTC+14', { TZ: 'Pacific/Kiritimati' }], ['UTC-11', { TZ: 'Pacific/Pago_Pago' }]]) {
     const r = runBuild(label, env);
@@ -512,7 +562,7 @@ function buildChecks() {
         }
       }
     }
-    check(`${label}：${Object.keys(GENERATED).length + 1} 篇文章的生产构建通过，页面都生成了，日期和写的一致`, bad.length === 0, bad.join('；'));
+    check(`${label}：${Object.keys(GENERATED).length + 1} 篇文章的生产构建通过，页面都生成了，不带引号的纯日期显示的也是写的那一天`, bad.length === 0, bad.join('；'));
     ok = ok && bad.length === 0;
   }
   return ok;
