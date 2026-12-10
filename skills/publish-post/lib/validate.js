@@ -59,7 +59,21 @@ export function findSiteAbsoluteRefs(text, cfgIn) {
   return hits;
 }
 
-// date、updated 的规则：YYYY-MM-DD 格式的字符串，而且源文件里必须带双引号。
+const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+// YYYY-MM-DD 格式的字符串是不是真实存在的日历日期。是就返回 null，否则返回原因。
+// 闰年：能被 4 整除且不能被 100 整除，或者能被 400 整除。
+// 站点那边有同一份判断、同样的措辞（src/utils/dates.ts），改一边要改另一边。
+export function calendarDateProblem(s) {
+  const [y, m, d] = s.split('-').map(Number);
+  const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  const days = m === 2 && leap ? 29 : DAYS_IN_MONTH[m - 1];
+  if (days === undefined) return `${s} 的月份不在 1 到 12 之间`;
+  if (d < 1 || d > days) return `${y} 年 ${m} 月只有 ${days} 天`;
+  return null;
+}
+
+// date、updated 的规则：YYYY-MM-DD 格式的字符串，是真实存在的日历日期，而且源文件里必须带双引号。
 // 解析器已经拦下 YAML 会解析成别的类型的写法（date: 2026-12-10）。这里不看写法长什么样，
 // 只看源文件里有没有双引号：解析器的判断哪天和 YAML 对不上了，这一道还在。
 // 2026-12-10 的事故就是不带引号的 date 通过了校验，网站构建时被 YAML 当成日期对象，整站构建失败。
@@ -73,11 +87,22 @@ export function dateErrors(data, meta, lineOf = () => null) {
     const line = src?.line ?? lineOf(key);
     if (typeof v !== 'string' || !DATE_RE.test(v)) {
       errors.push({ line, message: `${key} 必须是 YYYY-MM-DD 格式的字符串`, fix: `写成 ${key}: "2026-01-31"（注意加双引号，避免被当成其他类型）。` });
-    } else if (!src?.quoted) {
+      continue;
+    }
+    if (!src?.quoted) {
       errors.push({
         line,
         message: `${key} 没有加双引号：网站构建时 YAML 会把 ${v} 当成日期而不是文本，整站构建会失败`,
         fix: `写成 ${key}: "${v}"（date、updated 必须是带双引号的文本）。`,
+      });
+      continue;
+    }
+    const problem = calendarDateProblem(v);
+    if (problem) {
+      errors.push({
+        line,
+        message: `${key} 必须是真实存在的日期：${problem}`,
+        fix: `改成真实存在的日期，写成 ${key}: "YYYY-MM-DD"。`,
       });
     }
   }
@@ -137,8 +162,11 @@ export function validateArticle({ filePath, text, topicSlugs }) {
   }
 
   errors.push(...dateErrors(data, meta, fieldLine));
+  // 两个日期都是真实存在的才比先后：不存在的日期上面已经报过，不再多报一条。
   if (typeof data.date === 'string' && typeof data.updated === 'string'
-      && DATE_RE.test(data.date) && DATE_RE.test(data.updated) && data.updated < data.date) {
+      && DATE_RE.test(data.date) && DATE_RE.test(data.updated)
+      && !calendarDateProblem(data.date) && !calendarDateProblem(data.updated)
+      && data.updated < data.date) {
     errors.push({ line: fieldLine('updated'), message: `updated（${data.updated}）早于 date（${data.date}）`, fix: 'updated 必须不早于发布日期。' });
   }
 

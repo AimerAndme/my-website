@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { validateArticle, dateErrors, assertSafeRepoPath, SLUG_RE } from '../lib/validate.js';
+import { validateArticle, dateErrors, calendarDateProblem, assertSafeRepoPath, SLUG_RE } from '../lib/validate.js';
 
 const TOPICS = ['agent', 'rag', 'product-method', 'reading-notes', 'retrospectives'];
 
@@ -72,6 +72,86 @@ test('date、updated 的第二道检查：只看源文件里有没有双引号',
   assert.equal(dateErrors({ date: '2026-01-31' }, {}).length, 1);
   // 格式不对仍然报格式问题
   assert.match(dateErrors({ date: '2026-1-31' }, { date: { line: 3, quoted: true } })[0].message, /YYYY-MM-DD/);
+});
+
+// 措辞和站点那一侧（src/utils/dates.ts）一致，tests/site-dates.test.js 会拿两边对比。
+test('date、updated 必须是真实存在的日历日期，报错说明原因', () => {
+  const cases = [
+    ['2026-13-40', '2026-13-40 的月份不在 1 到 12 之间'],
+    ['2026-00-10', '2026-00-10 的月份不在 1 到 12 之间'],
+    ['2026-02-30', '2026 年 2 月只有 28 天'],
+    ['2026-04-31', '2026 年 4 月只有 30 天'],
+    ['2026-11-31', '2026 年 11 月只有 30 天'],
+    ['2026-05-00', '2026 年 5 月只有 31 天'],
+  ];
+  for (const [value, reason] of cases) {
+    assert.equal(calendarDateProblem(value), reason, value);
+
+    const asDate = ok.replace('date: "2026-01-31"', `date: "${value}"`);
+    const { file } = writeTemp('my-post.md', asDate);
+    const { errors } = validateArticle({ filePath: file, text: asDate, topicSlugs: TOPICS });
+    assert.equal(errors.length, 1, value);
+    assert.equal(errors[0].line, 3, value);
+    assert.equal(errors[0].message, `date 必须是真实存在的日期：${reason}`, value);
+    assert.equal(errors[0].fix, '改成真实存在的日期，写成 date: "YYYY-MM-DD"。', value);
+
+    const asUpdated = ok.replace('topics: [agent]', `updated: "${value}"\ntopics: [agent]`);
+    const { file: file2 } = writeTemp('my-post.md', asUpdated);
+    const r2 = validateArticle({ filePath: file2, text: asUpdated, topicSlugs: TOPICS });
+    assert.equal(r2.errors.length, 1, value);
+    assert.equal(r2.errors[0].line, 5, value);
+    assert.equal(r2.errors[0].message, `updated 必须是真实存在的日期：${reason}`, value);
+  }
+});
+
+test('闰年按规则算：能被 4 整除且不被 100 整除，或者能被 400 整除', () => {
+  for (const leapDay of ['2024-02-29', '1996-02-29', '2000-02-29', '2400-02-29']) {
+    assert.equal(calendarDateProblem(leapDay), null, leapDay);
+    const text = ok.replace('date: "2026-01-31"', `date: "${leapDay}"`);
+    const { file } = writeTemp('my-post.md', text);
+    assert.deepEqual(validateArticle({ filePath: file, text, topicSlugs: TOPICS }).errors, [], leapDay);
+  }
+  for (const [notLeapDay, year] of [['2023-02-29', '2023'], ['1900-02-29', '1900'], ['2100-02-29', '2100'], ['2026-02-29', '2026']]) {
+    assert.equal(calendarDateProblem(notLeapDay), `${year} 年 2 月只有 28 天`, notLeapDay);
+    const text = ok.replace('date: "2026-01-31"', `date: "${notLeapDay}"`);
+    const { file } = writeTemp('my-post.md', text);
+    assert.equal(validateArticle({ filePath: file, text, topicSlugs: TOPICS }).errors.length, 1, notLeapDay);
+  }
+  // 各月的最后一天都通过
+  for (const last of ['2026-01-31', '2026-02-28', '2026-03-31', '2026-04-30', '2026-05-31', '2026-06-30', '2026-07-31', '2026-08-31', '2026-09-30', '2026-10-31', '2026-11-30', '2026-12-31']) {
+    const text = ok.replace('date: "2026-01-31"', `date: "${last}"`);
+    const { file } = writeTemp('my-post.md', text);
+    assert.deepEqual(validateArticle({ filePath: file, text, topicSlugs: TOPICS }).errors, [], last);
+  }
+});
+
+test('日期不存在时只报日期本身，不再多报一条先后关系', () => {
+  const text = ok.replace('date: "2026-01-31"', 'date: "2026-03-05"').replace('topics: [agent]', 'updated: "2026-02-30"\ntopics: [agent]');
+  const { file } = writeTemp('my-post.md', text);
+  const { errors } = validateArticle({ filePath: file, text, topicSlugs: TOPICS });
+  assert.equal(errors.length, 1);
+  assert.match(errors[0].message, /updated 必须是真实存在的日期/);
+  // 两个日期都真实存在时，先后关系的检查照常生效
+  const fine = ok.replace('date: "2026-01-31"', 'date: "2026-03-05"').replace('topics: [agent]', 'updated: "2026-03-10"\ntopics: [agent]');
+  assert.deepEqual(validateArticle({ filePath: file, text: fine, topicSlugs: TOPICS }).errors, []);
+  const early = fine.replace('2026-03-10', '2026-03-04');
+  assert.match(validateArticle({ filePath: file, text: early, topicSlugs: TOPICS }).errors[0].message, /早于 date/);
+});
+
+test('date 不能带时刻：不带引号的被解析器拦下，带引号的过不了格式校验', () => {
+  for (const line of ['date: 2026-12-10T00:30:00+08:00', 'date: 2026-12-10 23:30:00']) {
+    const text = ok.replace('date: "2026-01-31"', line);
+    const { file } = writeTemp('my-post.md', text);
+    const { errors } = validateArticle({ filePath: file, text, topicSlugs: TOPICS });
+    assert.equal(errors.length, 1, line);
+    assert.equal(errors[0].line, 3, line);
+    assert.match(errors[0].message, /日期时间而不是文本/, line);
+  }
+  const quoted = ok.replace('date: "2026-01-31"', 'date: "2026-12-10T00:30:00+08:00"');
+  const { file } = writeTemp('my-post.md', quoted);
+  const { errors } = validateArticle({ filePath: file, text: quoted, topicSlugs: TOPICS });
+  assert.equal(errors.length, 1);
+  assert.match(errors[0].message, /date 必须是 YYYY-MM-DD 格式的字符串/);
 });
 
 test('不带引号的数字、布尔、空值标题被拒绝', () => {
