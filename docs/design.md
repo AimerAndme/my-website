@@ -27,8 +27,8 @@ frontmatter 只允许这些字段，未知字段报错（Astro 内容集合 sche
 | 字段 | 类型 | 必填 | 规则 |
 | --- | --- | --- | --- |
 | title | 字符串 | 是 | 1 到 60 个字符 |
-| date | 字符串 | 是 | YYYY-MM-DD，发布日期（必须带引号，否则 YAML 解析成日期对象会报错） |
-| updated | 字符串 | 否 | YYYY-MM-DD，必须不早于 date |
+| date | 字符串 | 是 | YYYY-MM-DD，发布日期。必须带引号：不带引号时 YAML 解析成日期对象。发布 skill 会拦下这种写法；站点 schema 也接受日期对象，按 UTC 取日历日期转回字符串，不让整站构建失败 |
+| updated | 字符串 | 否 | YYYY-MM-DD，必须不早于 date，同样必须带引号 |
 | summary | 字符串 | 是 | 10 到 120 个字符；用在首页最新文章简介和 meta description |
 | topics | 字符串数组 | 是 | 1 到 3 项，不重复，每项都必须在 topics.json 里 |
 | draft | 布尔 | 否 | 默认 false；true 时生产构建不输出 |
@@ -75,6 +75,8 @@ frontmatter 只允许这些字段，未知字段报错（Astro 内容集合 sche
 
 - 子命令：`validate --file`（只校验）、`publish --file [--update] [--dry-run] [--branch] [--timeout] [--no-verify]`、`frontmatter`（stdin JSON → frontmatter 文本）。
 - frontmatter 是严格 YAML 子集（键值、纯文本/双引号串、块列表/行内列表、布尔），子集外报错并给改法，不猜。
+- 和站点构建保持一致（2026-12-10 的事故：生成器输出不带引号的 `date: 2026-12-10`，validate 放行，网站构建时 YAML 把它当成日期对象，整站构建失败）。网站构建用 Astro 的 frontmatter 解析器（yaml 包，core schema 加 timestamp 标签），skill 这边按实测结果照抄它的类型判断：不带引号的纯文本如果是数字、布尔、空值、日期时间，或者以 YAML 的结构符号开头，解析器一律拦下并给出加双引号的改法；生成器用同一个判断决定要不要加引号，date、updated 一律加。validate 另有一道：date、updated 只认源文件里带双引号的。
+- 契约测试 `npm run test:contract`（`scripts/contract-test.mjs`）：拿 Astro 真正的解析器逐条对账（固定写法加固定种子的随机写法），再用生产构建验证“skill 生成并放行的文章能构建、页面能生成”，以及站点对不带引号日期的兜底（UTC+14、UTC-11 两个时区下日期不差一天）。
 - 图片：相对/绝对路径的本地图片必须存在，格式 png/jpg/jpeg/gif/webp/svg，单张 ≤5MB，每篇 ≤20 张；上传到 `src/assets/posts/<slug>/`，文章里的引用改写成仓库内相对路径（如 `../../assets/posts/<slug>/x.png`），站点构建时生成带前缀的最终地址——文章文件里不出现站点前缀或域名。远程图片原样保留。
 - 认证顺序：`GH_TOKEN`/`GITHUB_TOKEN` → 已登录的 `gh`（`gh api`，自己跟 307 重定向）→ 都没有退出码 3 并给出细粒度令牌的建法。令牌不进文章、日志、提交信息。
 - publish 流程：校验 → 预检（仓库、默认分支、写权限）→ 读主题清单（优先目标分支，回退默认分支；validate 固定读默认分支）→ 查重（不存在→新建；相同→“已发布，无变化”，草稿会注明；不同且无 --update→退出码 4）→ 先传图片再传文章（Contents API，base64，`post: add|update <slug>`）→ 只有提交到默认分支才做上线确认 → 中文报告。
@@ -87,9 +89,9 @@ frontmatter 只允许这些字段，未知字段报错（Astro 内容集合 sche
 
 ## 7. 构建与部署
 
-- `.github/workflows/ci.yml`：PR 和推送时跑，Node 24，`npm ci` → `npm test` → 生产构建 → 无未引用产物资源检查 → 链接检查 → `SHOW_DRAFTS=true` 构建 → 再链接检查（`scripts/check-links.mjs` 扫 dist，站内链接必须对应产物）。
+- `.github/workflows/ci.yml`：PR 和推送时跑，Node 24，`npm ci` → `npm test` → `npm run test:contract`（发布 skill 和 Astro 的契约测试）→ 生产构建 → 无未引用产物资源检查 → 链接检查 → `SHOW_DRAFTS=true` 构建 → 再链接检查（`scripts/check-links.mjs` 扫 dist，站内链接必须对应产物）。
 - `.github/workflows/deploy.yml`：推 main 和手动触发；`withastro/action@v6` 构建（它内部执行 `actions/upload-pages-artifact@v5`），`actions/deploy-pages@v5` 部署；权限 `contents: read, pages: write, id-token: write`；并发组 `pages` 取消旧部署。
-- 内容校验靠 Astro schema：缺字段、类型错、未知字段、主题不在清单，构建失败。
+- 内容校验靠 Astro schema：缺字段、类型错、未知字段、主题不在清单，构建失败。date、updated 另外接受 YAML 解析出的日期对象（不带引号的日期），按 UTC 取 YYYY-MM-DD 后走同样的校验；日期写法解析出来是 UTC 零点，取到的一天就是写的那一天，和构建机器的时区无关。
 
 ## 主人接下来要做的事
 

@@ -24,6 +24,10 @@ jobs:
       - name: Test (publish-post skill)
         run: npm test
 
+      # 发布 skill 和网站构建对 frontmatter 的理解必须一致（date 不带引号那次事故）
+      - name: Contract test (publish-post skill against Astro)
+        run: npm run test:contract
+
       - name: Build (production, drafts excluded)
         run: npm run build
 

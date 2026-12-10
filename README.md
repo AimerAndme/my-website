@@ -20,11 +20,12 @@ npm run dev          # 开发服务器，自动显示草稿
 npm run build        # 生产构建（不含草稿），产物在 dist/
 SHOW_DRAFTS=true npm run build   # 带草稿构建，用于预览和截图
 npm run preview      # 本地预览 dist/（路径带 /my-website/ 前缀）
-npm test             # 发布 skill 的测试
+npm test             # 发布 skill 的测试（零依赖）
+npm run test:contract   # 契约测试：发布 skill 放行的 frontmatter，网站构建必须认（要用到 Astro）
 node scripts/check-links.mjs      # 站内链接检查（对 dist/）
 ```
 
-文章写法见 `skills/publish-post/SKILL.md`：frontmatter 只允许 title / date / updated / summary / topics / draft 六个字段，写错构建会失败。
+文章写法见 `skills/publish-post/SKILL.md`：frontmatter 只允许 title / date / updated / summary / topics / draft 六个字段，写错构建会失败。其中 **date、updated 必须带双引号**（`date: "2026-01-31"`）：不带引号时 YAML 会把它当成日期对象而不是文本。用发布 skill 的 `frontmatter` 子命令生成会自动加引号；手写漏了引号，发布 skill 的 `validate` 会拦下，站点构建也会按 UTC 日期兜底转换，不会让整站构建失败。
 
 ## 怎么用 skill 发布文章
 
