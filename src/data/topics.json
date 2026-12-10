@@ -1,0 +1,27 @@
+[
+  {
+    "slug": "agent",
+    "name": "Agent",
+    "description": "和 AI agent 协作做事的方法、工具与边界。"
+  },
+  {
+    "slug": "rag",
+    "name": "RAG",
+    "description": "检索增强生成：从切块到评估的实践经验。"
+  },
+  {
+    "slug": "product-method",
+    "name": "产品方法",
+    "description": "需求、评审、迭代里用得上的工作方法。"
+  },
+  {
+    "slug": "reading-notes",
+    "name": "读书笔记",
+    "description": "读过的书和文章，摘一点、想一点。"
+  },
+  {
+    "slug": "retrospectives",
+    "name": "复盘",
+    "description": "做过的事回头看：哪里对了，哪里错了。"
+  }
+]

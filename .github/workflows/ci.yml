@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Test (publish-post skill)
+        run: npm test
+
+      - name: Build (production, drafts excluded)
+        run: npm run build
+
+      - name: No orphan assets from drafts
+        run: node scripts/prune-assets.mjs --check
+
+      - name: Check links (production)
+        run: node scripts/check-links.mjs
+
+      - name: Build (with drafts, for preview)
+        run: npm run build
+        env:
+          SHOW_DRAFTS: 'true'
+
+      - name: Check links (with drafts)
+        run: node scripts/check-links.mjs

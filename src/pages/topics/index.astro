@@ -1,0 +1,29 @@
+---
+import Base from '../../layouts/Base.astro';
+import site from '../../data/site.json';
+import { getPosts, topicsWithPosts } from '../../utils/posts';
+
+const base = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : `${import.meta.env.BASE_URL}/`;
+const posts = await getPosts();
+const topics = topicsWithPosts(posts);
+---
+
+<Base title={`主题 · ${site.name}`} description={`${site.name} 的文章主题索引`} path="/topics/" activeNav="topics">
+  <main id="main" class="page">
+    <h1 class="page-title">主题</h1>
+    {
+      topics.length === 0 ? (
+        <p class="empty-state">还没有文章，也就还没有主题。</p>
+      ) : (
+        <ul class="topic-list">
+          {topics.map((t) => (
+            <li>
+              <a href={`${base}topics/${t.slug}/`}>{t.name}</a>
+              <span class="topic-count">{t.count} 篇</span>
+            </li>
+          ))}
+        </ul>
+      )
+    }
+  </main>
+</Base>

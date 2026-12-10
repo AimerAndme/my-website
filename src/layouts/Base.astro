@@ -1,0 +1,71 @@
+---
+import '../styles/tokens.css';
+import '../styles/global.css';
+import site from '../data/site.json';
+import skillConfig from '../../skills/publish-post/config.json';
+
+interface Props {
+  title: string;
+  description: string;
+  /** 不含路径前缀的站内路径，带首尾斜杠，如 /posts/foo/ */
+  path: string;
+  /** Open Graph type，文章页用 article */
+  ogType?: 'website' | 'article';
+  /** 当前导航项：posts（首页和文章页）或 topics */
+  activeNav?: 'posts' | 'topics';
+}
+
+const { title, description, path, ogType = 'website', activeNav } = Astro.props;
+
+// 站内链接统一用 BASE_URL（astro.config 从 skills/publish-post/config.json 读出 base）。
+const base = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : `${import.meta.env.BASE_URL}/`;
+
+// 站点地址 = config.json 里的域名 + 路径前缀 + 页面路径，全站只有这一处拼法。
+const canonical = `${skillConfig.site.domain}${base}${path === '/' ? '' : path.replace(/^\//, '')}`;
+const year = new Date().getFullYear();
+---
+
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="generator" content={Astro.generator} />
+    <link rel="canonical" href={canonical} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content={ogType} />
+    <meta property="og:url" content={canonical} />
+    <meta name="color-scheme" content="light" />
+    <style is:global>
+      /* 全局样式在 global.css；这里只兜底防横向滚动的两条，360px 窄屏也不出横向滚动条 */
+      html,
+      body {
+        overflow-x: clip;
+      }
+    </style>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">跳到正文</a>
+    <header class="site-header">
+      <div class="site-header-inner">
+        <p class="site-name"><a href={base}>{site.name}</a></p>
+        <nav class="site-nav" aria-label="站点导航">
+          <a href={base} aria-current={activeNav === 'posts' ? 'page' : undefined}>文章</a>
+          <a href={`${base}topics/`} aria-current={activeNav === 'topics' ? 'page' : undefined}>主题</a>
+          <a href={site.github} rel="me">GitHub</a>
+        </nav>
+      </div>
+    </header>
+    <slot />
+    <footer class="site-footer">
+      <div class="site-footer-inner">
+        {site.tagline ? <p class="footer-tagline">{site.tagline}</p> : null}
+        <a href={site.github}>GitHub</a>
+        <span>© {year} {site.author}</span>
+      </div>
+    </footer>
+  </body>
+</html>

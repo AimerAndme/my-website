@@ -1,0 +1,58 @@
+---
+import Base from '../layouts/Base.astro';
+import site from '../data/site.json';
+import { getPosts, readingMinutes, groupByYear, monthDay, topicName } from '../utils/posts';
+
+const base = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : `${import.meta.env.BASE_URL}/`;
+const posts = await getPosts();
+const latest = posts[0];
+// 年份分组包含全部文章：最新那篇也在它所在年份的列表里
+const groups = groupByYear(posts);
+const description = site.tagline || `${site.name} 的个人文章`;
+---
+
+<Base title={site.name} description={description} path="/" activeNav="posts">
+  <main id="main" class="page">
+    {site.tagline ? <p class="site-tagline">{site.tagline}</p> : null}
+    {
+      posts.length === 0 && <p class="empty-state">还没有文章。</p>
+    }
+    {
+      latest && (
+        <section class="latest" aria-label="最新文章">
+          <h1 class="latest-title">
+            <a href={`${base}posts/${latest.id}/`}>{latest.data.title}</a>
+          </h1>
+          <p class="meta-line">
+            <time datetime={latest.data.date}>{latest.data.date}</time>
+            {latest.data.topics.map((slug) => (
+              <a href={`${base}topics/${slug}/`}>#{topicName(slug)}</a>
+            ))}
+            <span>{readingMinutes(latest)} 分钟</span>
+          </p>
+          <div class="mark-rule" aria-hidden="true"></div>
+          <p class="latest-summary">{latest.data.summary}</p>
+        </section>
+      )
+    }
+    {
+      groups.map(([year, list]) => (
+        <section class="year-group" aria-label={`${year} 年的文章`}>
+          <h2 class="year-head">{year}</h2>
+          <ul class="post-list">
+            {list.map((post) => (
+              <li>
+                <a class="post-title" href={`${base}posts/${post.id}/`}>
+                  {post.data.title}
+                </a>
+                <time class="post-date" datetime={post.data.date}>
+                  {monthDay(post.data.date)}
+                </time>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))
+    }
+  </main>
+</Base>

@@ -1,0 +1,16 @@
+{
+  "repo": {
+    "owner": "AimerAndme",
+    "repo": "my-website",
+    "defaultBranch": "main"
+  },
+  "site": {
+    "domain": "https://aimerandme.github.io",
+    "basePath": "/my-website"
+  },
+  "paths": {
+    "postsDir": "src/content/posts",
+    "assetsDir": "src/assets/posts",
+    "topicsFile": "src/data/topics.json"
+  }
+}

@@ -1,0 +1,53 @@
+---
+import { render } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import site from '../../data/site.json';
+import skillConfig from '../../../skills/publish-post/config.json';
+import { getPosts, readingMinutes, neighbors, topicName } from '../../utils/posts';
+
+export async function getStaticPaths() {
+  const posts = await getPosts();
+  return posts.map((post) => ({ params: { slug: post.id }, props: { post } }));
+}
+
+const base = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : `${import.meta.env.BASE_URL}/`;
+const { post } = Astro.props;
+const posts = await getPosts();
+const { prev, next } = neighbors(posts, post.id);
+const { Content } = await render(post);
+
+const githubFileUrl = `https://github.com/${skillConfig.repo.owner}/${skillConfig.repo.repo}/blob/${skillConfig.repo.defaultBranch}/src/content/posts/${post.id}.md`;
+---
+
+<Base
+  title={`${post.data.title} · ${site.name}`}
+  description={post.data.summary}
+  path={`/posts/${post.id}/`}
+  ogType="article"
+  activeNav="posts"
+>
+  <main id="main" class="page">
+    <article class="post-page">
+      <h1 class="post-title">{post.data.title}</h1>
+      <p class="meta-line">
+        <time datetime={post.data.date}>{post.data.date}</time>
+        {post.data.updated ? (
+          <span>更新 <time datetime={post.data.updated}>{post.data.updated}</time></span>
+        ) : null}
+        {post.data.topics.map((slug) => (
+          <a href={`${base}topics/${slug}/`}>#{topicName(slug)}</a>
+        ))}
+        <span>{readingMinutes(post)} 分钟</span>
+      </p>
+      <div class="mark-rule" aria-hidden="true"></div>
+      <div class="post-body">
+        <Content />
+      </div>
+      <footer class="post-nav">
+        {prev ? <a href={`${base}posts/${prev.id}/`}>上一篇：{prev.data.title}</a> : null}
+        {next ? <a href={`${base}posts/${next.id}/`}>下一篇：{next.data.title}</a> : null}
+        <a href={githubFileUrl}>在 GitHub 上查看这篇文章</a>
+      </footer>
+    </article>
+  </main>
+</Base>

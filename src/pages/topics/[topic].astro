@@ -1,0 +1,50 @@
+---
+import Base from '../../layouts/Base.astro';
+import site from '../../data/site.json';
+import { getPosts, postsOfTopic, topicOf } from '../../utils/posts';
+
+export async function getStaticPaths() {
+  const posts = await getPosts();
+  const { allTopics } = await import('../../utils/posts');
+  // 只为至少有一篇非草稿文章的主题生成页面
+  return allTopics
+    .filter((t) => postsOfTopic(posts, t.slug).length > 0)
+    .map((topic) => ({ params: { topic: topic.slug }, props: { topic } }));
+}
+
+const base = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : `${import.meta.env.BASE_URL}/`;
+const { topic } = Astro.props;
+
+// getStaticPaths 保证 topic 存在且有文章；这里再防御一次
+if (!topicOf(topic.slug)) return Astro.redirect('/404');
+const posts = await getPosts();
+const list = postsOfTopic(posts, topic.slug);
+if (list.length === 0) return Astro.redirect('/404');
+const info = topicOf(topic.slug)!;
+---
+
+<Base
+  title={`${info.name} · ${site.name}`}
+  description={info.description}
+  path={`/topics/${topic.slug}/`}
+  activeNav="topics"
+>
+  <main id="main" class="page">
+    <h1 class="page-title">{info.name}</h1>
+    <p class="topic-description">{info.description}</p>
+    <ul class="post-list">
+      {
+        list.map((post) => (
+          <li>
+            <a class="post-title" href={`${base}posts/${post.id}/`}>
+              {post.data.title}
+            </a>
+            <time class="post-date" datetime={post.data.date}>
+              {post.data.date}
+            </time>
+          </li>
+        ))
+      }
+    </ul>
+  </main>
+</Base>

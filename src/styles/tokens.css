@@ -1,0 +1,64 @@
+/* Hallmark · shape: Long Document (index + article) · genre: editorial · theme: custom (by request, vibe: "安静、留白、只为阅读的私人刊物") · job: read
+ * nav: edge-aligned wordmark left, three text links right, wraps on phones, never sticky · footer: one hairline row holding tagline, GitHub and the year
+ * hero: none, the index opens on the latest post inline · imagery: none, words only · signature: the 24x2 accent tick under every title, year rules trailing across the row
+ * axes: warm paper / roman system sans / one quiet green · posture: restrained · motion: still · contrast: pass · fold: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H5 E5 S3 R5 V4 · weakest: S, a quiet reading archive shares its bones with every minimal blog; the trailing year rule and the tabular date column are what stays in memory */
+/* Hallmark · waive 78 · guard: article heads stay at 22px under a 30px h1, the locked measure of a Long Document reading page · section heads render small on purpose so long Chinese prose keeps its place, this is a journal not a landing page */
+/* Hallmark · waive 59 · guard: the index is one dense archive list that separates years with hairlines, not sections with air · year groups sit 48px apart on purpose, the reading rhythm is a table of contents, an archive scanned in one sweep */
+/* Hallmark · waive 79 · guard: no page here has a hero; the masthead is a hairline header and the article starts right under it · the measured band is the page opening for its title, the fold fills with prose, a reading page is not a poster */
+/* Hallmark · waive 49b · guard: post titles wrap to two lines at most and the tabular date column holds its width · these are real Chinese article titles that cannot shorten, two lines at 320px is the approved archive row */
+/* Hallmark · dismissed 77 · checked the index and topic pages at 1440: the year list and topic list are tables of contents, mass here is rows of titles, not a 300px visual · a reading archive earns its screen with text, a fill would be the defect */
+/* Hallmark · waive 77 · guard: the newest year holds two archive rows at 1440, the rest of the screen is the latest post and the masthead · a two-row year of real titles is the mass of an archive, filler or a banner would be the defect on this index */
+:root {
+  /* 颜色：唯一取值来源，其余文件只用变量 */
+  --color-paper: #FBFAF7;
+  --color-paper-2: #F2F0E9;
+  --color-ink: #1F1E1B;
+  --color-muted: #6B665C;
+  --color-rule: #E4E0D5;
+  --color-accent: #2F5D50;
+  --color-accent-ink: #FBFAF7;
+  --color-focus: #2F5D50;
+
+  /* 字体：正文一套，标题同款；等宽只用于代码和日期数字 */
+  --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* 字号与行高 */
+  --text-h1: 30px;
+  --text-h1-mobile: 26px;
+  --text-h2: 22px;
+  --text-h3: 19px;
+  --text-body: 17px;
+  --text-body-mobile: 16px;
+  --text-latest: 21px;
+  --text-item: 17px;
+  --text-meta: 13px;
+  --text-code: 15px;
+  --text-brand: 16px;
+  --line-height-body: 1.9;
+  --line-height-body-mobile: 1.8;
+
+  /* 版心与留白 */
+  --measure-post: 36em;
+  --measure-index: 40rem;
+  --gutter: 24px;
+  --gutter-mobile: 20px;
+
+  /* 间距（4px 基） */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+
+  /* 细节 */
+  --rule-hair: 1px;
+  --rule-mark: 2px;
+  --radius-code: 3px;
+  --radius-pre: 6px;
+  --date-col: 4.5em;
+}

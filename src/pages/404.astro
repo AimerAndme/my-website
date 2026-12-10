@@ -1,0 +1,14 @@
+---
+import Base from '../layouts/Base.astro';
+import site from '../data/site.json';
+
+const base = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : `${import.meta.env.BASE_URL}/`;
+---
+
+<Base title={`页面不存在 · ${site.name}`} description="这个页面不存在。" path="/404/">
+  <main id="main" class="page not-found">
+    <h1 class="page-title">页面不存在</h1>
+    <p>你要找的页面不在这里。</p>
+    <p><a href={base}>回首页</a></p>
+  </main>
+</Base>
